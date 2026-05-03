@@ -1,6 +1,35 @@
 # Project plan (detailed)
 
-This plan is the single source of truth for the MVP. Each part includes a checklist, tests, and success criteria. Target 80% unit test coverage when it is sensible and adds value; prioritize robust integration testing and meaningful unit tests over coverage metrics.
+Purpose
+- Provide a single source of truth and an execution roadmap for the Project Management MVP. Each Part below contains checklists, tests, and success criteria to guide incremental work.
+
+Goals
+- Deliver a Dockerized Next.js frontend + FastAPI backend MVP with a persistent Kanban and an AI chat able to create/edit/move cards.
+- Ensure reproducible local development, meaningful integration tests, and a clear path for incremental enhancements.
+
+Scope & constraints
+- Hardcoded auth (user/password) for the MVP.
+- Single Kanban board per user.
+- Local deployment only (Docker).
+- OpenRouter is used for AI (model: openai/gpt-oss-120b); OPENROUTER_API_KEY is read from .env.
+- No production-grade scaling, external auth providers, or hosted deployments in this MVP.
+
+Acceptance criteria (high level)
+- App runs in Docker and serves frontend at / and API at /api/*.
+- Kanban persists to SQLite and survives container restarts.
+- AI chat can return structured outputs that produce deterministic board updates when requested.
+- Integration tests validate core end-to-end flows; unit tests cover important modules where sensible.
+
+Working agreements
+- Keep changes small and incremental; run tests locally before committing.
+- Add an owner and set todo status to in_progress in the session DB before starting a Part.
+- Live OpenRouter tests are optional and should be skipped when OPENROUTER_API_KEY is missing.
+- Include the required commit trailer when creating commits (see repo rules).
+
+How to use this document
+- Treat Parts 2..10 as sequential milestones. Update docs and the session todos table as work progresses.
+- Prefer integration tests for end-to-end validation; guard AI-dependent tests on OPENROUTER_API_KEY.
+- When uncertain about scope or design, ask the user (use ask_user tool).
 
 ## Part 1: Plan (current)
 
@@ -19,166 +48,201 @@ Success criteria
 
 ## Part 2: Scaffolding (Docker + FastAPI + scripts)
 
-Checklist
-- [x] Define Dockerfile and any compose config needed for local containerized development.
-- [x] Create backend FastAPI app in backend/ with a health endpoint and a simple API endpoint.
-- [x] Serve a minimal static HTML response at / to validate serving.
-- [x] Add scripts in scripts/ for start and stop on Mac, PC, Linux.
-- [x] Ensure uv is used as the Python package manager inside the container.
-- [x] Add minimal README notes for running locally.
+Purpose
+- Provide a minimal reproducible container that serves the frontend and exposes a health and example API endpoint.
+
+Deliverables
+- Dockerfile, optional docker-compose, cross-platform scripts in scripts/, minimal FastAPI app with /health and /api/example, README notes.
+
+Approach
+- Minimal FastAPI app in backend/ with a health checker and static file serving from frontend/build or ./static.
+- Use uv as the package manager in the container; keep the image small and debuggable.
+- Provide start/stop scripts for macOS, Linux (shell scripts), and Windows (PowerShell).
+
+Implementation notes
+- Ensure the container exposes port 8000 and respects --env-file for secrets.
+- Disable pagers and verbose logs to simplify CI usage.
+- Add a simple readiness probe (/health) used by tests.
 
 Tests
-- [x] Backend unit test for health endpoint.
-- [x] Integration test that hits / and the example API endpoint in the running container.
+- Unit test for /health handler.
+- Integration test: build image, run container (detached), verify /health and /api/example respond.
 
 Success criteria
 - Container starts with a single command and serves both HTML at / and JSON at the API endpoint.
-- Start/stop scripts work on Mac, PC, and Linux (PC/Linux not verified; user approved skip).
-- Unit coverage for backend modules at or above 80% (verified at 98%).
+- Start/stop scripts work on supported platforms or are clearly documented when skipping.
+
+Risks & mitigations
+- Platform script differences: keep scripts minimal and well-documented; validate on at least one platform.
 
 ## Part 3: Add in Frontend (static build served by backend)
 
-Checklist
-- [x] Configure frontend build output for static export compatible with FastAPI serving.
-- [x] Update backend to serve the built frontend at /.
-- [x] Ensure the Kanban board renders correctly at / in the container.
+Purpose
+- Integrate the existing Next.js frontend as a static build served by the backend to reflect production behavior.
+
+Deliverables
+- Frontend static build setup, backend static file routing, integration test that checks UI renders key elements.
+
+Approach
+- Configure Next.js to export a static build (npm run build -> out/) and copy build artifacts into backend/static during Docker build.
+- Verify that Kanban UI elements exist (board container, columns) using Playwright in CI.
 
 Tests
-- [x] Frontend unit tests continue to pass with coverage targets where sensible.
-- [x] Integration test to verify / serves the Kanban UI and key elements exist.
+- Frontend unit tests unchanged.
+- Integration test that requests / and asserts known DOM selectors exist.
 
 Success criteria
-- The app loads the existing Kanban demo at / via the backend.
-- All unit and integration tests pass; coverage targets are applied where sensible.
+- The app loads the Kanban UI at / via the backend and tests pass.
+
+Implementation notes
+- Keep build steps documented in README; add a script to produce build artifacts for Docker.
 
 ## Part 4: Fake user sign-in experience
 
-Checklist
-- [x] Add a simple login screen on / when unauthenticated.
-- [x] Hardcode credentials to user/password for MVP.
-- [x] Add a logout control that returns to the login screen.
-- [x] Preserve Kanban data in memory for the session.
+Purpose
+- Provide a simple gated experience where unauthenticated users see a login screen and authenticated users see their Kanban.
+
+Deliverables
+- Login UI, hardcoded credentials (user/password), logout flow, session handling (in-memory or cookie), tests for flows.
+
+Approach
+- Implement client-side login that stores a short-lived session token; backend enforces "signed-in user" on API calls.
+- Keep session storage ephemeral (in-memory) for MVP.
 
 Tests
-- [x] Unit tests for login form behavior and validation.
-- [x] Integration tests for login, viewing Kanban, and logout flows.
+- Unit tests for login form and client validation.
+- Integration tests for end-to-end login -> view Kanban -> logout.
 
 Success criteria
-- Unauthenticated users see login screen; authenticated users see Kanban.
-- Login and logout flows function reliably with tests covering the flow.
+- Login and logout flows are reliable and tested.
+
+Security note
+- Clearly document in README that credentials are hardcoded and not secure; plan for later replacement.
 
 ## Part 5: Database modeling
 
-Checklist
-- [x] Propose SQLite schema for users, boards, columns, cards, and ordering.
-- [x] Save schema proposal as JSON in docs/.
-- [x] Document rationale and migration approach in docs/.
-- [x] Get user sign-off before implementation.
+Purpose
+- Define a simple, normalized SQLite schema to persist users, boards, columns, cards, and ordering information.
+
+Deliverables
+- JSON schema proposal in docs/, migration notes, and rationale.
+
+Approach
+- Keep the schema minimal: users(id, username, password_hash), boards(id, user_id), columns(id, board_id, title, position), cards(id, column_id, title, body, position).
+- Use simple integer primary keys and order fields for stable ordering.
 
 Tests
-- [x] Validate schema JSON structure with a simple unit test.
+- Unit test that validates the JSON schema structure and a small migration sanity check.
 
 Success criteria
-- Schema proposal is clear, normalized, and approved by the user.
+- Schema is reviewed and approved; a migration path is documented.
 
 ## Part 6: Backend API (persistent Kanban)
 
-Checklist
-- [x] Create SQLite DB if missing on startup.
-- [x] Implement CRUD endpoints for board, columns, and cards.
-- [x] Scope all operations to the signed-in user.
-- [x] Add request/response validation and error handling.
+Purpose
+- Implement CRUD endpoints that persist Kanban state to SQLite and scope data to the signed-in user.
+
+Deliverables
+- Endpoints for boards, columns, cards, ordering updates, input validation, and error handling.
+
+Approach
+- Keep handlers thin: validate input, perform DB operations, return clear error codes.
+- Centralize DB setup on startup; create DB if missing.
 
 Tests
-- [x] Unit tests for each endpoint handler (coverage targets where sensible).
-- [x] Integration tests for create/read/update/delete card and column flows.
+- Unit tests for each handler and service layer (mock DB where useful).
+- Integration tests that run against a real SQLite DB file.
 
 Success criteria
-- API persists data to SQLite and passes all tests.
-- Coverage targets are applied where sensible for backend units.
+- API persisting data across restarts and passing tests.
+
+Operational notes
+- Include DB path config and ensure file permissions are documented for Docker volume mounting.
 
 ## Part 7: Frontend + Backend integration
 
-Checklist
-- [x] Replace in-memory Kanban data with backend API calls.
-- [x] Add optimistic UI where appropriate.
-- [x] Handle error states gracefully.
-- [x] Align drag-and-drop identifiers with backend numeric ids via client-side prefixing.
-- [x] Route Playwright integration tests through the backend-served frontend.
+Purpose
+- Replace in-memory state with API calls and add UX improvements (optimistic UI, error handling).
+
+Deliverables
+- API-backed frontend data layer, updated drag-and-drop handling using server ids, and Playwright E2E tests.
+
+Approach
+- Map backend numeric ids to prefixed client ids for drag-and-drop stability; strip prefix before API calls.
+- Use optimistic updates for common flows (move card) and reconcile with server responses.
 
 Tests
-- [x] Frontend unit tests updated for API-driven data (coverage targets where sensible).
-- [x] Integration tests covering UI + API flows end-to-end.
+- Update unit tests for API-driven components.
+- End-to-end Playwright tests that exercise create, move, edit, and delete flows.
 
 Success criteria
-- Kanban data persists across reloads using the backend.
-- Full flow passes integration tests reliably.
+- Kanban persists across reloads and UX is stable under typical operations.
 
-Design decisions (Part 7)
-- Frontend prefixes backend numeric ids for drag-and-drop stability and strips them before API calls.
-- Drag-and-drop uses card/column metadata to resolve drop targets across columns.
-- Playwright runs against the backend-served static build to reflect production behavior.
+Performance note
+- Keep payloads minimal; only send changed cards/columns where possible.
 
 ## Part 8: AI connectivity (OpenRouter)
 
-Checklist
-- [x] Add backend client that calls OpenRouter with model openai/gpt-oss-120b.
-- [x] Read OPENROUTER_API_KEY from .env.
-- [x] Implement a simple /api/chat endpoint to verify AI connectivity.
-- [x] Hardcode OpenRouter base URL for now.
+Purpose
+- Add a backend client to talk to OpenRouter and provide a /api/chat endpoint used by the frontend.
 
-Notes (Part 8 decisions)
-- Use /api/chat for the connectivity endpoint.
-- Run a live call to OpenRouter for testing (no mocking).
-- Keep the OpenRouter base URL hardcoded.
+Deliverables
+- Minimal OpenRouter client, /api/chat route, environment-based API key loading, and guarded live tests.
+
+Approach
+- Read OPENROUTER_API_KEY from .env; keep the base URL hardcoded per current plan.
+- Implement timeouts and clear error handling for network failures.
 
 Tests
-- [x] Unit test that returns 500 when OPENROUTER_API_KEY is missing.
-- [x] Integration test that validates the "2+2" response path via live OpenRouter (skipped if env is missing).
+- Unit tests: 500 when API key missing; error paths.
+- Integration tests: optional live call guarded by presence of OPENROUTER_API_KEY.
 
 Success criteria
-- OpenRouter connectivity verified with a live response and guarded with tests.
+- Reliable connectivity and clear test guards for live calls.
 
-Testing notes (added after Part 8)
-- For live integration/E2E tests, start the container in detached mode so the terminal can run tests:
-	- docker build -t pm-app .
-	- docker rm -f pm-app || true
-	- docker run -d --name pm-app --env-file .env -p 8000:8000 pm-app
-- Wait for readiness via /health before tests:
-	- curl -sf http://127.0.0.1:8000/health
-- Backend tests require repo root on PYTHONPATH:
-	- PM_BASE_URL=http://127.0.0.1:8000 PYTHONPATH=/absolute/path/to/repo pytest backend
-- Frontend tests:
-	- npm run test:all (runs unit + Playwright). Playwright uses the backend-served app at 8000.
-- Stop the container when done:
-	- ./scripts/stop-mac.sh (or platform equivalent)
+Operational notes
+- Document how to set OPENROUTER_API_KEY and how to skip live tests.
 
 ## Part 9: AI structured outputs for Kanban updates
 
-Checklist
-- [x] Define Structured Output schema for chat responses and optional board updates.
-- [x] Send current Kanban JSON + conversation history to the model.
-- [x] Apply model updates to persisted board data.
+Purpose
+- Define and validate a Structured Output schema so the AI can propose deterministic board updates.
+
+Deliverables
+- JSON Schema for model outputs, server-side validator, and an application layer that applies validated updates.
+
+Approach
+- Keep schema strict and minimal (e.g., list of operations: create_card, update_card, move_card) and fail loudly on unexpected shapes.
+- Always preview structured changes in logs and only apply validated diffs.
 
 Tests
-- [x] Unit tests for schema validation and update application.
-- [x] Integration tests for end-to-end AI update flow (mocked).
+- Unit tests for schema validation and state application logic.
+- Integration tests for the transform path (mock model responses).
 
 Success criteria
-- Structured outputs reliably update the Kanban without errors.
-- Tests demonstrate correct parsing and persistence.
+- AI-driven updates are predictable, validated, and testable.
 
 ## Part 10: AI chat sidebar UI
 
-Checklist
-- [x] Build sidebar chat UI aligned to the color scheme.
-- [x] Display conversation history and AI responses.
-- [x] Apply AI-driven Kanban updates and refresh the UI.
+Purpose
+- Provide a usable chat UI that shows conversation history and allows the user to accept AI-suggested board updates.
+
+Deliverables
+- Sidebar chat component, conversation history persistence (session), UI controls to apply/reject updates, and tests.
+
+Approach
+- Show model responses with an explicit "Apply suggested changes" control; do not auto-apply.
+- Keep the UI responsive and align to the project's color scheme.
 
 Tests
-- [x] Unit tests for chat UI components (coverage targets where sensible).
-- [x] Integration tests for chat flow including AI-triggered Kanban updates (mocked).
+- Unit tests for UI components.
+- Integration tests for the flow: ask -> get structured suggestion -> apply -> verify board updated.
 
 Success criteria
-- Sidebar chat is responsive, clear, and stable.
-- AI-driven Kanban updates reflect immediately in the UI.
+- Clear UX with an explicit apply step; chat-driven updates reflect correctly in the Kanban.
+
+
+Appendix: Delivery workflow
+- For each Part, create a todo in the session DB with an owner and set status to in_progress before starting.
+- Run unit tests and integration tests locally; update the plan with notes after major changes.
+- Keep PRs small and target one Part per PR where feasible.
